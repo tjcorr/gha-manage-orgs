@@ -98,8 +98,40 @@ runs:
               }
           }
 
-          for (const user of users) {
-              for (const team of teams) {
+          const teamMembersBySlug = new Map(await Promise.all(
+              teams.map(async team => {
+                  const teamMembers = await github.paginate(
+                      github.rest.teams.listMembersInOrg,
+                      {
+                          org: org,
+                          team_slug: team,
+                          per_page: 100
+                      }
+                  );
+
+                  return [
+                      team.toLowerCase(),
+                      new Set(teamMembers.map(member => member.login.toLowerCase()))
+                  ];
+              })
+          ));
+
+          for (const team of teams) {
+              const teamMemberLogins = teamMembersBySlug.get(team.toLowerCase());
+              const usersToAdd = users.filter(user => {
+                  if (teamMemberLogins.has(user.toLowerCase())) {
+                      console.log(`Skipping ${user}; already a member of team ${team}`);
+                      return false;
+                  }
+
+                  return true;
+              });
+
+              console.log(
+                  `${usersToAdd.length} of ${users.length} users require membership in team ${team}`
+              );
+
+              for (const user of usersToAdd) {
                   console.log(`Adding user ${user} to team ${team} ...`);
 
                   try {
