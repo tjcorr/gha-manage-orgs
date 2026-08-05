@@ -100,27 +100,53 @@ runs:
 
           const teamMembersBySlug = new Map(await Promise.all(
               teams.map(async team => {
-                  const teamMembers = await github.paginate(
-                      github.rest.teams.listMembersInOrg,
-                      {
-                          org: org,
-                          team_slug: team,
-                          per_page: 100
-                      }
-                  );
+                  const [teamMembers, pendingTeamInvitations] = await Promise.all([
+                      github.paginate(
+                          github.rest.teams.listMembersInOrg,
+                          {
+                              org: org,
+                              team_slug: team,
+                              per_page: 100
+                          }
+                      ),
+                      github.paginate(
+                          github.rest.teams.listPendingInvitationsInOrg,
+                          {
+                              org: org,
+                              team_slug: team,
+                              per_page: 100
+                          }
+                      )
+                  ]);
 
                   return [
                       team.toLowerCase(),
-                      new Set(teamMembers.map(member => member.login.toLowerCase()))
+                      {
+                          members: new Set(
+                              teamMembers.map(member => member.login.toLowerCase())
+                          ),
+                          pendingInvitations: new Set(
+                              pendingTeamInvitations
+                                  .map(invitation => invitation.login?.toLowerCase())
+                                  .filter(Boolean)
+                          )
+                      }
                   ];
               })
           ));
 
           for (const team of teams) {
-              const teamMemberLogins = teamMembersBySlug.get(team.toLowerCase());
+              const teamMembership = teamMembersBySlug.get(team.toLowerCase());
               const usersToAdd = users.filter(user => {
-                  if (teamMemberLogins.has(user.toLowerCase())) {
+                  const login = user.toLowerCase();
+
+                  if (teamMembership.members.has(login)) {
                       console.log(`Skipping ${user}; already a member of team ${team}`);
+                      return false;
+                  }
+
+                  if (teamMembership.pendingInvitations.has(login)) {
+                      console.log(`Skipping ${user}; invitation to team ${team} already pending`);
                       return false;
                   }
 
