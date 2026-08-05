@@ -29,60 +29,146 @@ runs:
       with:
         github-token: ${{ inputs.admin-pat }}
         script: |
-          const users = '${{ inputs.users }}'.replace(/\s/g, '').split(',');
+          const parseList = value => [...new Map(
+              value
+                  .split(',')
+                  .map(item => item.trim())
+                  .filter(Boolean)
+                  .map(item => [item.toLowerCase(), item])
+          ).values()];
+
+          const users = parseList('${{ inputs.users }}');
           const org = '${{ inputs.org }}';
-          const teams = '${{ inputs.team-names }}'.split(',');
+          const teams = parseList('${{ inputs.team-names }}');
 
           const errors = [];
 
-          for (const user of users) {
-              console.log(`Adding user ${user} ...`)
+          const [members, pendingInvitations] = await Promise.all([
+              github.paginate(github.rest.orgs.listMembers, {
+                  org: org,
+                  per_page: 100
+              }),
+              github.paginate(github.rest.orgs.listPendingInvitations, {
+                  org: org,
+                  per_page: 100
+              })
+          ]);
+
+          const memberLogins = new Set(
+              members.map(member => member.login.toLowerCase())
+          );
+          const pendingInviteLogins = new Set(
+              pendingInvitations
+                  .map(invitation => invitation.login?.toLowerCase())
+                  .filter(Boolean)
+          );
+          const usersToInvite = users.filter(user => {
+              const login = user.toLowerCase();
+
+              if (memberLogins.has(login)) {
+                  console.log(`Skipping ${user}; already a member of ${org}`);
+                  return false;
+              }
+
+              if (pendingInviteLogins.has(login)) {
+                  console.log(`Skipping ${user}; invitation already pending`);
+                  return false;
+              }
+
+              return true;
+          });
+
+          console.log(
+              `${usersToInvite.length} of ${users.length} users require an organization invitation`
+          );
+
+          for (const user of usersToInvite) {
+              console.log(`Inviting user ${user} ...`);
               try {
                   const user_obj = await github.rest.users.getByUsername({
                       username: user
-                  })
+                  });
 
-                  try {
-                      const orgMember = await github.rest.orgs.getMembershipForUser({
-                          org: org,
-                          username: user
-                      });
-
-                      if (orgMember.data.state == 'pending') {
-                          console.log(`  user has a pending invite to org skipping`)
-                      } else {
-                          console.log(`  user already in org skipping`)
-                      }
-                  } catch (error) {
-                      if (error.status === 404) {
-                          console.log(`  creating invite`)
-
-                          await github.rest.orgs.createInvitation({
-                              org: org,
-                              invitee_id: user_obj.data.id
-                          });
-                      } else {
-                          errors.push(`Error with user ${user}: ${error.message}`);
-                      }
-                  }
-
-                  try {
-                      for (const team of teams) {
-                          if (team !== "") {
-                            console.log(`  adding user to team ${team}`)
-  
-                            await github.rest.teams.addOrUpdateMembershipForUserInOrg({
-                                org: org,
-                                team_slug: team,
-                                username: user,
-                            });
-                          }
-                      }
-                  } catch {
-                      errors.push(`Error inviteing user ${user} to team ${team}: ${error.message}`);
-                  }
+                  await github.rest.orgs.createInvitation({
+                      org: org,
+                      invitee_id: user_obj.data.id
+                  });
               } catch (error) {
                   errors.push(`Error inviting user ${user}: ${error.message}`);
+              }
+          }
+
+          const teamMembersBySlug = new Map(await Promise.all(
+              teams.map(async team => {
+                  const [teamMembers, pendingTeamInvitations] = await Promise.all([
+                      github.paginate(
+                          github.rest.teams.listMembersInOrg,
+                          {
+                              org: org,
+                              team_slug: team,
+                              per_page: 100
+                          }
+                      ),
+                      github.paginate(
+                          github.rest.teams.listPendingInvitationsInOrg,
+                          {
+                              org: org,
+                              team_slug: team,
+                              per_page: 100
+                          }
+                      )
+                  ]);
+
+                  return [
+                      team.toLowerCase(),
+                      {
+                          members: new Set(
+                              teamMembers.map(member => member.login.toLowerCase())
+                          ),
+                          pendingInvitations: new Set(
+                              pendingTeamInvitations
+                                  .map(invitation => invitation.login?.toLowerCase())
+                                  .filter(Boolean)
+                          )
+                      }
+                  ];
+              })
+          ));
+
+          for (const team of teams) {
+              const teamMembership = teamMembersBySlug.get(team.toLowerCase());
+              const usersToAdd = users.filter(user => {
+                  const login = user.toLowerCase();
+
+                  if (teamMembership.members.has(login)) {
+                      console.log(`Skipping ${user}; already a member of team ${team}`);
+                      return false;
+                  }
+
+                  if (teamMembership.pendingInvitations.has(login)) {
+                      console.log(`Skipping ${user}; invitation to team ${team} already pending`);
+                      return false;
+                  }
+
+                  return true;
+              });
+
+              console.log(
+                  `${usersToAdd.length} of ${users.length} users require membership in team ${team}`
+              );
+
+              for (const user of usersToAdd) {
+                  console.log(`Adding user ${user} to team ${team} ...`);
+
+                  try {
+                      await github.rest.teams.addOrUpdateMembershipForUserInOrg({
+                          org: org,
+                          team_slug: team,
+                          username: user
+                      });
+                  } catch (error) {
+                      errors.push(`Error inviting user ${user} to team ${team}: ${error.message}`);
+                  }
               }
           }
 
