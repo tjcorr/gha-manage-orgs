@@ -1,8 +1,11 @@
 name: 'Create a GitHub Organization'
 
 inputs:
-  admin-pat:  
-    description: 'A personal access token with [admin:enterprise,user:email,read:user] scopes'
+  token:
+    description: 'A GitHub token with permission to create organizations in the enterprise'
+    required: true
+  billing-email:
+    description: 'The billing email address for the organization'
     required: true
   enterprise: 
     description: 'The slug of the enterprise to create the organization in'
@@ -37,22 +40,8 @@ runs:
           " https://api.github.com/graphql | jq -r '.data.enterprise.id' \
         )" >> $GITHUB_OUTPUT
       env:
-        TOKEN: ${{ inputs.admin-pat }}
+        TOKEN: ${{ inputs.token }}
         SLUG: ${{ inputs.enterprise }}
-        
-    - name: Get Admin Email
-      id: get-admin-email
-      shell: bash
-      run: |
-        echo "ADMIN_EMAIL=$( \
-          curl -s -H "Authorization: bearer $TOKEN" -X POST -d " \
-            { \
-              \"query\": \"query { viewer { email }}\" \
-            } \
-          " https://api.github.com/graphql | jq -r '.data.viewer.email' \
-        )" >> $GITHUB_OUTPUT
-      env:
-        TOKEN: ${{ inputs.admin-pat }}
 
     - name: Create list of org admins
       id: org-admin-string
@@ -90,10 +79,10 @@ runs:
             exit 0
         fi
       env:
-          TOKEN: ${{ inputs.admin-pat }}
+          TOKEN: ${{ inputs.token }}
           ENT_ID: ${{ steps.get-enterprise-id.outputs.ENTERPRISE_ID }}
           ORG: ${{ inputs.org }}
           DESC: ${{ inputs.desc }}
-          EMAIL: ${{ steps.get-admin-email.outputs.ADMIN_EMAIL }}
+          EMAIL: ${{ inputs.billing-email }}
           ADMIN: ${{ steps.org-admin-string.outputs.ADMIN_LIST }}
   
