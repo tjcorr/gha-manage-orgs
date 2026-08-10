@@ -42,9 +42,16 @@ Creates a new GitHub Enterprise Organization.
 
 ### Inputs
 
-#### `admin-pat`
+#### `token`
 
-**Required** A personal access token with `[admin:enterprise,user:email,read:user]` scopes.
+**Required** A GitHub token with permission to create organizations in the enterprise:
+
+- A personal access token (classic) for an enterprise owner with the `admin:enterprise` scope.
+- An enterprise installation access token for a GitHub App with **Enterprise organizations: write** permission. The app must be installed on the target enterprise. Enterprise-installed GitHub Apps are currently in [public preview](https://docs.github.com/en/enterprise-cloud@latest/apps/using-github-apps/installing-a-github-app-on-your-enterprise).
+
+#### `billing-email`
+
+**Required** The billing email address for the organization.
 
 #### `enterprise`
 
@@ -64,7 +71,8 @@ Creates a new GitHub Enterprise Organization.
 - name: Create temporary organization
   uses: tjcorr/gha-manage-orgs/create-org@main
   with:
-    admin-pat: ${{ secrets.ADMIN_PAT }}
+    token: ${{ steps.app-token.outputs.token }}
+    billing-email: "billing@example.com"
     enterprise: "myenterprise"
     org: "myuniqueorg"
     admin: ${{ github.actor }}
