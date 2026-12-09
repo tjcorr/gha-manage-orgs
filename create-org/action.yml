@@ -13,6 +13,9 @@ inputs:
   org:
     description: 'The name of the organization to create (this must be globally unique)'
     required: true
+  display-name:
+    description: 'The display name of the organization (defaults to the organization slug)'
+    required: false
   admin:
     description: 'The login of the admin user for the organization'
     required: true
@@ -47,26 +50,32 @@ runs:
       id: org-admin-string
       shell: bash
       run: |
-        echo "ADMIN_LIST=$(echo $ADMINS | tr -d '[:space:]' | tr ',' '\n' | sed 's/\"//g' | sed 's/^/\"/g' | sed 's/$/\"/g' | awk 'ORS=", ",""{print}' | sed 's/, $//g' | sed 's/^/[/' | sed 's/$/]/' | sed 's/"/\\"/g')" >> $GITHUB_OUTPUT
+        echo "ADMIN_LIST=$(echo $ADMINS | tr -d '[:space:]' | tr ',' '\n' | sed 's/\"//g' | sed 's/^/\"/g' | sed 's/$/\"/g' | awk 'ORS=", ",""{print}' | sed 's/, $//g' | sed 's/^/[/' | sed 's/$/]/')" >> $GITHUB_OUTPUT
       env:
         ADMINS: ${{ inputs.admin }}
 
     - name: Create Organization
       shell: bash
       run: |
-        result=$(curl -s -H "Authorization: bearer $TOKEN" -X POST -d " \
-          { \
-            \"query\": \"mutation { createEnterpriseOrganization ( \
-              input: { \
-                enterpriseId: \\\"$ENT_ID\\\", \
-                login: \\\"$ORG\\\", \
-                profileName: \\\"$DESC\\\", \
-                billingEmail: \\\"$EMAIL\\\", \
-                adminLogins: $ADMIN \
-              } \
-            ) { clientMutationId }}\" \
-          } \
-        " https://api.github.com/graphql)
+        payload=$(jq -n \
+          --arg enterpriseId "$ENT_ID" \
+          --arg login "$ORG" \
+          --arg profileName "${DISPLAY_NAME:-$ORG}" \
+          --arg billingEmail "$EMAIL" \
+          --argjson adminLogins "$ADMIN" \
+          '{
+            query: "mutation($input: CreateEnterpriseOrganizationInput!) { createEnterpriseOrganization(input: $input) { clientMutationId }}",
+            variables: {
+              input: {
+                enterpriseId: $enterpriseId,
+                login: $login,
+                profileName: $profileName,
+                billingEmail: $billingEmail,
+                adminLogins: $adminLogins
+              }
+            }
+          }')
+        result=$(curl -s -H "Authorization: bearer $TOKEN" -X POST -d "$payload" https://api.github.com/graphql)
         
         echo $result
         
@@ -82,7 +91,7 @@ runs:
           TOKEN: ${{ inputs.token }}
           ENT_ID: ${{ steps.get-enterprise-id.outputs.ENTERPRISE_ID }}
           ORG: ${{ inputs.org }}
-          DESC: ${{ inputs.desc }}
+          DISPLAY_NAME: ${{ inputs.display-name }}
           EMAIL: ${{ inputs.billing-email }}
           ADMIN: ${{ steps.org-admin-string.outputs.ADMIN_LIST }}
   

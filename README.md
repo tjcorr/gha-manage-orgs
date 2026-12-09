@@ -61,6 +61,10 @@ Creates a new GitHub Enterprise Organization.
 
 **Required** The name of the organization to create (this must be globally unique).
 
+#### `display-name`
+
+The display name of the organization. Defaults to the organization slug (`org`) when omitted or empty.
+
 #### `admin`
 
 **Required** A comma separated list of github handles who should be made admins of the organization (e.g. `tjcorr` or `tjcorr,otherhandle`).
@@ -75,6 +79,7 @@ Creates a new GitHub Enterprise Organization.
     billing-email: "billing@example.com"
     enterprise: "myenterprise"
     org: "myuniqueorg"
+    display-name: "My Organization"
     admin: ${{ github.actor }}
 ```
 
